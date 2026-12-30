@@ -6,6 +6,7 @@ Ein komplettes Vorrats- und Lagersystem für den Haushalt – gebaut aus Home-As
 - **Mehrere Lagerorte**, offene Packungen mit Haltbarkeit nach dem Öffnen, MHD-Überwachung mit Telegram-Bestätigung.
 - **Mindestbestand → Einkaufsliste** automatisch, auch für Sammelartikel (z. B. „Milch“ über alle Marken).
 - **Unbekannte Barcodes** werden bei OpenFoodFacts nachgeschlagen und automatisch angelegt.
+- **Noch klären:** Was nicht gefunden wird, landet in einer Liste mit Uhrzeit, Lagerort und dem davor gescannten Artikel. Einfach weiterscannen und am Ende der Reihe nach benennen.
 - **Inventur** live per Scan oder als CSV aus einer Inventur-App.
 - **Telegram:** `/wo senf` sagt, wo etwas liegt; `/artikel <EAN> Name – Marke` legt Unbekanntes an.
 - **Meldungen im JARVIS-Stil** – als Sprachausgabe zu Hause, sonst per Telegram. Testmodus inklusive.
@@ -65,6 +66,7 @@ Der Bestand liegt lokal in einer Todo-Liste (je Zeile ein JSON mit `code`, `ort`
 
 5. **Todo-Listen anlegen** (*Einstellungen → Geräte & Dienste → Integration hinzufügen → Local To-do*):
    - **Warenwirtschaft Bestand** → muss `todo.warenwirtschaft_bestand` heißen
+   - **WWS Klaeren** → `todo.wws_klaeren` (Hinweise zu unbekannten Artikeln)
    - **WWS Einkaufsliste Test** → `todo.wws_einkaufsliste_test` (für den Testmodus)
    - sowie deine Einkaufslisten, falls noch nicht vorhanden
 6. **Neu starten**, dann unter *Entwicklerwerkzeuge → Zustände* prüfen: `sensor.wws_stammdaten` zeigt die Anzahl Artikel, Attribut `letzter_abruf_ok: true`.
@@ -106,6 +108,10 @@ Vorräte mit eigener Zähllogik (Milch in ml, Kaffee in Gramm, Spülmaschinen-Ta
 - **Gefriergut** (Codes `GG-…`) hat nie einen Mindestbestand.
 - **Getränke** mit Standard-Lagerort Kühlschrank landen beim Einbuchen ab 6 Stück (Kiste) in der Vorratskammer.
 - Die Texte sind im JARVIS-Stil („Master“) gehalten – einfach in `automationen.yaml`/`skripte.yaml` anpassen.
+
+## Änderungen
+
+Siehe [CHANGELOG.md](CHANGELOG.md).
 
 ## Lizenz
 
