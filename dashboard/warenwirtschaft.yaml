@@ -121,14 +121,58 @@ views:
           - *buchen
       - cards:
           - type: heading
-            heading: Im Eingang – zu klären
+            heading: Noch klären
+            icon: mdi:help-circle-outline
+          - type: markdown
+            content: |-
+              {% for e in state_attr('sensor.wws_noch_klaren', 'offen') | default([], true) %}{% set jetzt = e.code == 'c' ~ states('input_text.wws_klaeren_ean') %}{{ '👉' if jetzt else '❓' }} **{{ e.stk }}× {{ e.name ~ (' – ' ~ e.marke if e.marke else '') ~ ' (bitte prüfen)' if e.name else 'Unbekannter Artikel' }}**
+              <small>{{ [e.zeit, e.ort, 'nach ' ~ e.davor if e.davor else ''] | select | join(' · ') }} · EAN {{ e.code[1:] }}</small>
+
+              {% else %}Alles geklärt.{% endfor %}
+          - type: entities
+            title: Was ist das?
+            visibility:
+              - condition: numeric_state
+                entity: sensor.wws_noch_klaren
+                above: 0
+            entities:
+              - entity: input_text.wws_klaeren_ean
+                name: EAN
+                type: simple-entity
+              - entity: input_text.wws_klaeren_name
+                name: Name
+              - entity: input_text.wws_klaeren_marke
+                name: Marke (optional)
+              - entity: input_select.wws_klaeren_lagerort
+                name: Lagerort
+              - type: button
+                name: Anlegen und einräumen
+                icon: mdi:content-save
+                action_name: SPEICHERN
+                tap_action:
+                  action: perform-action
+                  perform_action: script.wws_klaeren
+                  data:
+                    aktion: speichern
+              - type: button
+                name: Nächster Artikel
+                icon: mdi:skip-next
+                action_name: WEITER
+                tap_action:
+                  action: perform-action
+                  perform_action: script.wws_klaeren
+                  data:
+                    aktion: weiter
+      - cards:
+          - type: heading
+            heading: Im Eingang
             icon: mdi:inbox-arrow-down
           - type: markdown
             content: |-
               {% for x in state_attr('sensor.wws_ubersicht', 'eingang') | default([], true) %}• **{{ x.n }}** · {{ x.stk }} Stück · `{{ x.code }}`
               {% else %}Der Eingang ist leer.{% endfor %}
 
-              <small>Unbekannte Artikel per Telegram mit `/artikel <EAN> Name – Marke` benennen, danach auf den richtigen Lagerort umbuchen.</small>
+              <small>Unbekannte Artikel unter „Noch klären“ benennen. Per Telegram geht auch `/artikel <EAN> Name – Marke`, danach auf den richtigen Lagerort umbuchen.</small>
 
   - title: Warenausgang
     path: warenausgang

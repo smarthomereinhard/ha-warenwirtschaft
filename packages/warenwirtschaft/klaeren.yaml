@@ -1,0 +1,301 @@
+# ==============================================================================
+# Warenwirtschaft – Liste „Noch klären“
+# Unbekannte Artikel aus dem Eingang mit Namensvorschlag, Uhrzeit, Lagerort und dem
+# davor gescannten Artikel. So lassen sich mehrere Unbekannte am Ende der Reihe nach
+# benennen, statt dass nur eine nackte EAN übrig bleibt.
+#   todo.wws_klaeren         gemerkte Hinweise je EAN (legst du in der Oberfläche an)
+#   sensor.wws_noch_klaren   offene Artikel fürs Dashboard (Attribut „offen“)
+#   script.wws_klaeren       merken · weiter · speichern
+# Lagerorte anpassen: input_select.wws_klaeren_lagerort.
+# ==============================================================================
+input_text:
+  wws_klaeren_ean:
+    name: WWS Klären EAN
+    max: 100
+    icon: mdi:barcode-off
+  wws_klaeren_name:
+    name: WWS Klären Name
+    max: 100
+    icon: mdi:tag-text
+  wws_klaeren_marke:
+    name: WWS Klären Marke
+    max: 60
+    icon: mdi:factory
+
+input_select:
+  wws_klaeren_lagerort:
+    name: WWS Klären Lagerort
+    icon: mdi:map-marker
+    options:
+      - Vorratskammer
+      - Kühlschrank
+      - Gefrierschrank
+      - Küchenschrank
+      - Gewürzregal
+      - Bad
+      - Büro
+      - Hundeecke
+      - Putzschrank
+      - Medikamentenschrank
+
+template:
+  - triggers:
+      - trigger: state
+        entity_id:
+          - todo.wws_klaeren
+          - todo.warenwirtschaft_bestand
+          - sensor.wws_stammdaten
+      - trigger: state
+        entity_id:
+          - todo.wws_klaeren
+          - todo.warenwirtschaft_bestand
+        for: "00:00:05"
+      - trigger: event
+        event_type: wws_klaeren_neu
+      - trigger: event
+        event_type: vorrat_gebucht
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    actions:
+      - action: todo.get_items
+        target:
+          entity_id:
+            - todo.wws_klaeren
+            - todo.warenwirtschaft_bestand
+        data:
+          status: needs_action
+        response_variable: l
+      - variables:
+          # code bekommt ein „c“ davor, damit HA die EAN nicht in eine Zahl umwandelt
+          zeilen: >-
+            {% set bekannt = (state_attr('sensor.wws_stammdaten', 'artikel') or {}).keys() | list + (state_attr('sensor.wws_stammdaten', 'weitere_eans') or {}).keys() | list %}
+            {% set v = namespace(d={}, z=[]) %}
+            {% for it in l['todo.wws_klaeren']['items'] %}
+            {% set v.d = dict(v.d, **{it.summary: (it.description | default('{}', true)) | from_json(default={})}) %}
+            {% endfor %}
+            {% for it in l['todo.warenwirtschaft_bestand']['items'] %}
+            {% set d = (it.description | default('{}', true)) | from_json(default={}) %}
+            {% set c = d.code | default('') | string %}
+            {% if c and d.ort | default('') == 'Eingang' and d.stk | int(0) > 0 and c not in bekannt %}
+            {% set p = v.d.get(c, {}) %}
+            {% set v.z = v.z + [{'code': 'c' ~ c, 'stk': d.stk | int(0), 'name': p.name | default(''), 'marke': p.marke | default(''), 'ort': p.ort | default(''), 'zeit': p.zeit | default(''), 'davor': p.davor | default('')}] %}
+            {% endif %}{% endfor %}
+            {{ v.z }}
+    sensor:
+      - name: "WWS Noch klären"
+        unique_id: wws_noch_klaeren
+        icon: mdi:help-circle-outline
+        # Zwei Auslöser im selben Moment: der zweite hat keine „zeilen“, dann bleibt der alte Stand
+        state: "{{ (zeilen if zeilen is defined else (this.attributes.get('offen') or [])) | count }}"
+        attributes:
+          offen: "{{ zeilen if zeilen is defined else (this.attributes.get('offen') or []) }}"
+
+script:
+  wws_klaeren:
+    alias: "WWS – Noch klären"
+    description: >-
+      merken: Hinweis (Namensvorschlag, Lagerort, Uhrzeit, davor gescannter Artikel) zu
+      einer unbekannten EAN speichern, Aufruf aus script.wws_unbekannt. weiter: den
+      nächsten offenen Artikel ins Formular holen. speichern: Artikel aus dem Formular im
+      Artikelstamm anlegen und vom Eingang an den gewählten Lagerort buchen.
+    icon: mdi:help-circle-outline
+    mode: queued
+    max: 30
+    fields:
+      aktion:
+        name: Aktion
+        required: true
+        selector:
+          select:
+            options: [merken, weiter, speichern]
+      code:
+        name: EAN (nur merken, mit „c“ davor)
+        selector:
+          text:
+      name:
+        name: Name (nur merken)
+        selector:
+          text:
+      marke:
+        name: Marke (nur merken)
+        selector:
+          text:
+      ort:
+        name: Gescannter Lagerort (nur merken)
+        selector:
+          text:
+    sequence:
+      - choose:
+          - alias: Hinweis merken
+            conditions:
+              - condition: template
+                value_template: "{{ aktion == 'merken' }}"
+            sequence:
+              - action: todo.get_items
+                target:
+                  entity_id: todo.wws_klaeren
+                data:
+                  status: needs_action
+                response_variable: kl
+              - variables:
+                  k: "{{ code if code.startswith('c') else 'c' ~ code }}"
+                  alt: "{{ kl['todo.wws_klaeren']['items'] | selectattr('summary', 'eq', k[1:]) | map(attribute='uid') | list }}"
+                  wo: >-
+                    {% set o = ort | default('', true) %}{% set s = states('input_text.wws_scan_lagerort') %}{{ o if o not in ['', 'Eingang'] else (s if s not in ['', 'unknown', 'unavailable'] else '') }}
+                  davor: >-
+                    {% set ns = namespace(n='') %}{% for x in state_attr('sensor.wws_ubersicht', 'letzte') or [] if ns.n == '' and k[1:] not in x.n and x.quelle != 'unbekannt-geklaert' %}{% set ns.n = x.n %}{% endfor %}{{ ns.n }}
+              - if:
+                  - condition: template
+                    value_template: "{{ alt | count > 0 }}"
+                then:
+                  - action: todo.remove_item
+                    target:
+                      entity_id: todo.wws_klaeren
+                    data:
+                      item: "{{ alt }}"
+              - action: todo.add_item
+                target:
+                  entity_id: todo.wws_klaeren
+                data:
+                  item: "{{ k[1:] }}"
+                  description: "{{ {'name': name | default('', true) | string, 'marke': marke | default('', true) | string, 'ort': wo | string, 'zeit': now().strftime('%d.%m. %H:%M'), 'davor': davor | string} | tojson }}"
+              - event: wws_klaeren_neu
+
+          - alias: Nächsten offenen Artikel ins Formular holen
+            conditions:
+              - condition: template
+                value_template: "{{ aktion == 'weiter' }}"
+            sequence:
+              - variables:
+                  n: >-
+                    {% set o = state_attr('sensor.wws_noch_klaren', 'offen') or [] %}{% set jetzt = 'c' ~ states('input_text.wws_klaeren_ean') %}{% set ns = namespace(i=0) %}{% for x in o %}{% if x.code == jetzt %}{% set ns.i = loop.index %}{% endif %}{% endfor %}{{ o[ns.i % (o | count)] if o else {'code': 'c', 'name': '', 'marke': '', 'ort': ''} }}
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.wws_klaeren_name
+                data:
+                  value: "{{ n.name[:100] }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.wws_klaeren_marke
+                data:
+                  value: "{{ n.marke[:60] }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ n.ort in (state_attr('input_select.wws_klaeren_lagerort', 'options') or []) }}"
+                then:
+                  - action: input_select.select_option
+                    target:
+                      entity_id: input_select.wws_klaeren_lagerort
+                    data:
+                      option: "{{ n.ort }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.wws_klaeren_ean
+                data:
+                  value: "{{ n.code[1:] }}"
+
+          - alias: Artikel anlegen und einräumen
+            conditions:
+              - condition: template
+                value_template: "{{ aktion == 'speichern' }}"
+            sequence:
+              - variables:
+                  x: "{{ {'c': 'c' ~ states('input_text.wws_klaeren_ean') | trim, 'name': states('input_text.wws_klaeren_name') | trim, 'marke': states('input_text.wws_klaeren_marke') | trim | replace('unknown', ''), 'ort': states('input_select.wws_klaeren_lagerort')} }}"
+              - alias: Nur mit EAN und Name, nicht im Testmodus
+                if:
+                  - condition: template
+                    value_template: "{{ x.c in ['c', 'cunknown', 'cunavailable'] or x.name in ['', 'unknown', 'unavailable'] or is_state('input_boolean.wws_testmodus', 'on') }}"
+                then:
+                  - action: input_text.set_value
+                    target:
+                      entity_id: input_text.wws_letzte_ruckmeldung
+                    data:
+                      value: "{{ '🧪 Im Testmodus wird kein Artikel angelegt.' if is_state('input_boolean.wws_testmodus', 'on') else '⚠️ Bitte erst einen Namen eintragen, Master.' }}"
+                  - stop: Nichts gespeichert
+              - action: shell_command.wws_senden
+                continue_on_error: true
+                data:
+                  daten: "{{ {'action': 'artikel_neu', 'code': x.c[1:], 'name': x.name, 'marke': x.marke, 'lagerort': x.ort, 'notiz': 'aus „Noch klären“ benannt'} }}"
+              - event: wws_stammdaten_laden
+              - wait_template: "{{ x.c[1:] in (state_attr('sensor.wws_stammdaten', 'artikel') or {}) }}"
+                timeout: "00:01:30"
+                continue_on_timeout: true
+              - if:
+                  - condition: template
+                    value_template: "{{ not wait.completed }}"
+                then:
+                  - action: input_text.set_value
+                    target:
+                      entity_id: input_text.wws_letzte_ruckmeldung
+                    data:
+                      value: "⚠️ Die Google-Tabelle hat nicht geantwortet. Bitte noch einmal speichern."
+                  - stop: Tabelle nicht erreichbar
+              - alias: Alle Stücke vom Eingang an den gewählten Lagerort
+                action: script.wws_buchen
+                data:
+                  code: "{{ x.c[1:] }}"
+                  art: umbuchen
+                  von: Eingang
+                  lagerort: "{{ x.ort }}"
+                  anzahl: 999
+                  quelle: unbekannt-geklaert
+              - action: todo.get_items
+                target:
+                  entity_id: todo.wws_klaeren
+                data:
+                  status: needs_action
+                response_variable: kl
+              - variables:
+                  alt: "{{ kl['todo.wws_klaeren']['items'] | selectattr('summary', 'eq', x.c[1:]) | map(attribute='uid') | list }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ alt | count > 0 }}"
+                then:
+                  - action: todo.remove_item
+                    target:
+                      entity_id: todo.wws_klaeren
+                    data:
+                      item: "{{ alt }}"
+              - action: input_text.set_value
+                target:
+                  entity_id:
+                    - input_text.wws_klaeren_ean
+                    - input_text.wws_klaeren_name
+                    - input_text.wws_klaeren_marke
+                data:
+                  value: ""
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.wws_letzte_ruckmeldung
+                data:
+                  value: "{{ ('✅ ' ~ x.name ~ ' liegt jetzt im Lagerort ' ~ x.ort)[:250] }}"
+              - event: wws_klaeren_neu
+
+automation:
+  - id: wws_klaeren_formular
+    alias: "WWS – Noch klären: Formular füllen"
+    description: >-
+      Holt den ersten offenen Artikel ins Formular, wenn es leer ist oder der angezeigte
+      Artikel inzwischen geklärt wurde (z. B. per /artikel in Telegram). Ein Artikel, der
+      gerade bearbeitet wird, bleibt stehen.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: sensor.wws_noch_klaren
+      - trigger: state
+        entity_id: script.wws_klaeren
+        to: "off"
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set e = states('input_text.wws_klaeren_ean') %}{% set o = (state_attr('sensor.wws_noch_klaren', 'offen') or []) | map(attribute='code') | list %}{{ ('c' ~ e) not in o and (o | count > 0 or e not in ['', 'unknown', 'unavailable']) }}
+      - condition: state
+        entity_id: script.wws_klaeren
+        state: "off"
+    actions:
+      - action: script.wws_klaeren
+        data:
+          aktion: weiter

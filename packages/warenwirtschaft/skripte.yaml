@@ -31,7 +31,7 @@ script:
         name: Barcode / Artikel-Nr.
         required: true
         selector:
-          text: {}
+          text:
       art:
         name: Buchungsart
         required: true
@@ -48,16 +48,16 @@ script:
         name: Lagerort (bei Umbuchen Ziel)
         description: Name oder LO-Code. Leer = Standard-Lagerort bzw. automatisch.
         selector:
-          text: {}
+          text:
       von:
         name: Von Lagerort (nur Umbuchen)
         selector:
-          text: {}
+          text:
       quelle:
         name: Quelle
         default: manuell
         selector:
-          text: {}
+          text:
     sequence:
       - action: todo.get_items
         target:
@@ -158,12 +158,12 @@ script:
         name: Artikel-Nr.
         required: true
         selector:
-          text: {}
+          text:
       ort:
         name: Lagerort
         required: true
         selector:
-          text: {}
+          text:
       delta_stk:
         name: Änderung Stück
         default: 0
@@ -260,7 +260,7 @@ script:
         name: Gescannter Code
         required: true
         selector:
-          text: {}
+          text:
       art:
         name: Buchungsart (optional)
         selector:
@@ -269,7 +269,7 @@ script:
       lagerort:
         name: Lagerort (optional)
         selector:
-          text: {}
+          text:
       anzahl:
         name: Anzahl
         default: 1
@@ -279,7 +279,7 @@ script:
         name: Quelle
         default: scan
         selector:
-          text: {}
+          text:
     sequence:
       - variables:
           befehle:
@@ -466,12 +466,12 @@ script:
       lagerort:
         name: Lagerort für Zeilen vor dem ersten LO-Code
         selector:
-          text: {}
+          text:
       quelle:
         name: Quelle
         default: inventur-app
         selector:
-          text: {}
+          text:
     sequence:
       - variables:
           modus: >-
@@ -619,11 +619,11 @@ script:
         name: Positionen
         required: true
         selector:
-          object: {}
+          object:
       laden:
         name: Laden
         selector:
-          text: {}
+          text:
     sequence:
       - variables:
           zuordnung: >-
@@ -664,7 +664,8 @@ script:
       OpenProductsFacts. Gefunden: Artikel wird (außer im Testmodus) im Artikelstamm
       angelegt (Notiz „prüfen“), Stammdaten neu geladen und an den gescannten
       Lagerort gebucht. Nicht gefunden: Nachfrage per Telegram – Antwort mit
-      /artikel <EAN> Name – Marke. Mit still: true keine Einzelmeldung; Rückgabe
+      /artikel <EAN> Name – Marke oder im Dashboard unter „Noch klären“
+      (klaeren.yaml). Mit still: true keine Einzelmeldung; Rückgabe
       {code, gefunden, name, marke, groesse, angelegt}.
     icon: mdi:help-box
     mode: queued
@@ -674,17 +675,17 @@ script:
         name: Barcode
         required: true
         selector:
-          text: {}
+          text:
       ort:
         name: Gescannter Lagerort
         default: Eingang
         selector:
-          text: {}
+          text:
       still:
         name: Still (ohne Einzelmeldung)
         default: false
         selector:
-          boolean: {}
+          boolean:
     sequence:
       - variables:
           k: "{{ {'c': code | string | trim, 'ort': (ort | default('Eingang', true) | string)} }}"
@@ -697,6 +698,21 @@ script:
       - variables:
           p: >-
             {% set j = (off.stdout | default('{}')) | from_json(default={}) %}{% set pr = j.product | default({}) %}{% set name = (pr.product_name_de | default('', true)) or (pr.product_name | default('', true)) %}{{ {'gefunden': (j.status | default(0) | int(0)) == 1 and name != '', 'name': name | trim, 'marke': ((pr.brands | default('')).split(',')[0]) | trim, 'groesse': pr.quantity | default('') | trim, 'kat': ((pr.categories | default('')).split(',') | last) | trim} }}
+      - alias: Offene Artikel für die Liste „Noch klären“ merken
+        if:
+          - condition: template
+            value_template: "{{ not p.gefunden or test }}"
+        then:
+          - action: script.turn_on
+            target:
+              entity_id: script.wws_klaeren
+            data:
+              variables:
+                aktion: merken
+                code: "c{{ k.c }}"
+                name: "{{ p.name }}"
+                marke: "{{ p.marke }}"
+                ort: "{{ k.ort }}"
       - choose:
           - conditions:
               - condition: template
@@ -806,22 +822,22 @@ script:
         name: EAN-Hinweis
         description: EAN der angebrochenen Packung, falls bekannt
         selector:
-          text: {}
+          text:
       suche:
         name: Suchbegriffe
         description: Teil von Artikel- oder Sammelname, mehrere mit | trennen (z. B. kaffeebohnen)
         selector:
-          text: {}
+          text:
       ort_offen:
         name: Lagerort der offenen Packung
         description: Wohin die neu angebrochene Packung kommt (z. B. Kühlschrank). Leer = bleibt am Entnahme-Ort.
         selector:
-          text: {}
+          text:
       quelle:
         name: Quelle
         default: packungswechsel
         selector:
-          text: {}
+          text:
     sequence:
       - action: todo.get_items
         target:
@@ -880,7 +896,7 @@ script:
         name: Text
         required: true
         selector:
-          text: {}
+          text:
     sequence:
       - choose:
           - conditions:
@@ -929,7 +945,7 @@ script:
         name: Text
         required: true
         selector:
-          text: {}
+          text:
     sequence:
       - action: tts.speak
         continue_on_error: true
